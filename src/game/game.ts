@@ -113,7 +113,7 @@ function startBattle() {
     winner: null,
   };
 
-  state.message = `第 ${state.currentBattle} 战 · 点击攻击开始！`;
+  state.message = `第 ${state.currentBattle} 战 · 点击攻击！`;
 }
 
 /** 执行下一回合 */
@@ -136,7 +136,7 @@ function executeNextRound() {
     tb.winner = 'player';
     onBattleEnd('win');
   } else {
-    state.message = `第 ${tb.round} 回合结束 · 继续攻击！`;
+    state.message = `回合 ${tb.round} 结束 · 点击下一回合！`;
   }
 }
 
@@ -504,16 +504,19 @@ function renderBattle() {
   drawText(state.message, 400, 558, '#ffd700', 9, 'center');
 
   if (isFinished) {
-    // 战斗结束，显示下一战按钮
+    // 战斗结束，显示下一战 / 重开按钮
     const btnX = 260, btnY = 568, btnW = 280, btnH = 30;
-    const isHover = hoveredBtn === 'next';
-    buttons.push({ id: 'next', x: btnX, y: btnY, w: btnW, h: btnH });
+    const btnId = state.currentBattle > 10 ? 'restart' : 'next';
+    const isHover = hoveredBtn === btnId;
+    buttons.push({ id: btnId, x: btnX, y: btnY, w: btnW, h: btnH });
     c.fillStyle = isHover ? '#7c3aed' : '#5b21b6';
     c.fillRect(btnX, btnY, btnW, btnH);
-    const winnerText = tb.winner === 'player' ? '🎉 胜利！继续下一战' : '💀 败北...';
-    drawText(winnerText, 400, btnY + 6, '#fff', 10, 'center');
-  } else {
-    // 攻击按钮
+    const btnText = tb.winner === 'player'
+      ? (state.currentBattle > 10 ? '🏆 恭喜通关！' : '🎉 胜利！下一战')
+      : '💀 败北... 重新开始';
+    drawText(btnText, 400, btnY + 6, '#fff', 10, 'center');
+  } else if (tb.round === 0) {
+    // 首次攻击
     const btnX = 300, btnY = 568, btnW = 200, btnH = 30;
     const isHover = hoveredBtn === 'attack';
     buttons.push({ id: 'attack', x: btnX, y: btnY, w: btnW, h: btnH });
@@ -523,6 +526,17 @@ function renderBattle() {
     c.lineWidth = 2;
     c.strokeRect(btnX, btnY, btnW, btnH);
     drawText('⚔️ 攻 击 ⚔️', 400, btnY + 6, '#f0f0f0', 12, 'center');
+  } else {
+    // 下一回合
+    const btnX = 280, btnY = 568, btnW = 240, btnH = 30;
+    const isHover = hoveredBtn === 'attack';
+    buttons.push({ id: 'attack', x: btnX, y: btnY, w: btnW, h: btnH });
+    c.fillStyle = isHover ? '#7c3aed' : '#5b21b6';
+    c.fillRect(btnX, btnY, btnW, btnH);
+    c.strokeStyle = '#a855f7';
+    c.lineWidth = 2;
+    c.strokeRect(btnX, btnY, btnW, btnH);
+    drawText('下一回合 ⏭️', 400, btnY + 6, '#f0f0f0', 12, 'center');
   }
 }
 
