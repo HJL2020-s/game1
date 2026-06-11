@@ -1,4 +1,4 @@
-import { GameCharacter, BattleLogEntry, BattleResult } from './types';
+import { GameCharacter, BattleLogEntry } from './types';
 
 /** 在范围内随机整数 [min, max] */
 function randInt(min: number, max: number): number {
@@ -31,13 +31,10 @@ function calcDamage(
 function applyDamage(
   target: GameCharacter,
   damage: number,
-  isCrit: boolean,
 ): {
   shieldDamage: number;
   hpDamage: number;
   shieldBroken: boolean;
-  hpAfter: number;
-  shieldAfter: number;
 } {
   let remaining = damage;
   let shieldDamage = 0;
@@ -64,82 +61,56 @@ function applyDamage(
     target.stats.hp -= hpDamage;
   }
 
+  return { shieldDamage, hpDamage, shieldBroken };
+}
+
+/** 单次攻击流程 */
+function executeSingleAttack(
+  attacker: GameCharacter,
+  defender: GameCharacter,
+  round: number,
+): BattleLogEntry {
+  const { damage, isCrit } = calcDamage(attacker, defender);
+  const { shieldDamage, hpDamage, shieldBroken } = applyDamage(defender, damage);
+
   return {
+    round,
+    attacker: attacker.name,
+    target: defender.name,
+    damage,
+    isCrit,
     shieldDamage,
     hpDamage,
     shieldBroken,
-    hpAfter: target.stats.hp,
-    shieldAfter: target.stats.shield,
+    targetHpAfter: defender.stats.hp,
+    targetShieldAfter: defender.stats.shield,
   };
 }
 
-/** 执行一场完整的战斗，返回结果 */
-export function executeBattle(
+/** 执行一个回合：按速度决定顺序，双方各攻击一次。返回本轮日志 */
+export function executeRound(
   player: GameCharacter,
   enemy: GameCharacter,
-  battleNumber: number,
-): BattleResult {
-  // 深拷贝角色，避免修改原始数据
-  const p = JSON.parse(JSON.stringify(player)) as GameCharacter;
-  const e = JSON.parse(JSON.stringify(enemy)) as GameCharacter;
-
+  round: number,
+): BattleLogEntry[] {
   const logs: BattleLogEntry[] = [];
-  let round = 0;
 
-  while (p.stats.hp > 0 && e.stats.hp > 0 && round < 100) {
-    round++;
+  // 速度高的先攻击
+  const first = player.stats.speed >= enemy.stats.speed ? player : enemy;
+  const second = first === player ? enemy : player;
 
-    // 按速度决定攻击顺序
-    const first = p.stats.speed >= e.stats.speed ? p : e;
-    const second = first === p ? e : p;
+  // 先手攻击
+  const log1 = executeSingleAttack(first, second, round);
+  logs.push(log1);
 
-    // 第一次攻击
-    const atk1 = calcDamage(first, second);
-    const result1 = applyDamage(second, atk1.damage, atk1.isCrit);
-    logs.push({
-      round,
-      attacker: first.name,
-      target: second.name,
-      damage: atk1.damage,
-      isCrit: atk1.isCrit,
-      shieldDamage: result1.shieldDamage,
-      hpDamage: result1.hpDamage,
-      shieldBroken: result1.shieldBroken,
-      targetHpAfter: result1.hpAfter,
-      targetShieldAfter: result1.shieldAfter,
-    });
-
-    // 检查目标是否被击败
-    if (second.stats.hp <= 0) break;
-
-    // 第二次攻击
-    const atk2 = calcDamage(second, first);
-    const result2 = applyDamage(first, atk2.damage, atk2.isCrit);
-    logs.push({
-      round,
-      attacker: second.name,
-      target: first.name,
-      damage: atk2.damage,
-      isCrit: atk2.isCrit,
-      shieldDamage: result2.shieldDamage,
-      hpDamage: result2.hpDamage,
-      shieldBroken: result2.shieldBroken,
-      targetHpAfter: result2.hpAfter,
-      targetShieldAfter: result2.shieldAfter,
-    });
-
-    if (first.stats.hp <= 0) break;
+  // 检查后手是否阵亡
+  if (second.stats.hp <= 0) {
+    return logs;
   }
 
-  const playerWon = e.stats.hp <= 0;
+  // 后手反击
+  const log2 = executeSingleAttack(second, first, round);
+  logs.push(log2);
 
-  return {
-    winner: playerWon ? 'player' : 'enemy',
-    rounds: round,
-    logs,
-    playerFinalHp: p.stats.hp,
-    playerFinalShield: p.stats.shield,
-    enemyFinalHp: e.stats.hp,
-    enemyFinalShield: e.stats.shield,
-  };
+  return logs;
 }

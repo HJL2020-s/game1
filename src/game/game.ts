@@ -1,16 +1,15 @@
 import {
   Role,
-  GamePhase,
   GameState,
-  BattleResult,
+  TurnBasedBattle,
   BattleLogEntry,
 } from './types';
 import { createCharacter, createEnemy, getRoleName, getStatsDisplay, getPassiveDescription, levelUpCharacter } from './characters';
-import { executeBattle } from './battle';
+import { executeRound } from './battle';
 import { PixelSprite, drawSprite, getSpriteByRole, mageSprite, warriorSprite, assassinSprite, enemySprite } from './sprites';
 
 // ============================================================
-// 像素画风 斗士对决 游戏引擎
+// 像素画风 斗士对决 · 回合制战斗
 // ============================================================
 
 /** 游戏状态 */
@@ -21,20 +20,17 @@ let state: GameState = {
   player: null,
   currentBattle: 1,
   battleResult: null,
+  turnBattle: null,
   message: '',
 };
 
-/** DOM 元素引用 */
 let appEl: HTMLElement | null = null;
 let gameCanvas: HTMLCanvasElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
 
-/** Canvas 尺寸 */
 const CANVAS_W = 800;
 const CANVAS_H = 600;
-const PIXEL_SCALE = 3;
 
-/** 动画帧 */
 let animFrameId = 0;
 let animTick = 0;
 
@@ -47,18 +43,15 @@ export function initGame(container: HTMLElement) {
   appEl.innerHTML = `
     <div class="game-wrapper">
       <canvas id="gameCanvas" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
-      <div id="uiOverlay" class="ui-overlay"></div>
     </div>
   `;
 
   gameCanvas = document.getElementById('gameCanvas') as HTMLCanvasElement;
   ctx = gameCanvas.getContext('2d')!;
 
-  // 监听点击
   gameCanvas.addEventListener('click', handleCanvasClick);
   gameCanvas.addEventListener('mousemove', handleMouseMove);
 
-  // 启动游戏循环
   resetToTitle();
   gameLoop();
 }
@@ -85,6 +78,7 @@ function resetToTitle() {
     player: null,
     currentBattle: 1,
     battleResult: null,
+    turnBattle: null,
     message: '',
   };
 }
@@ -102,51 +96,81 @@ function selectRole(role: Role) {
   startBattle();
 }
 
+/** 开始一场战斗，初始化回合制状态 */
 function startBattle() {
   if (!state.player) return;
   state.battleResult = null;
   state.phase = 'battle';
 
   const enemy = createEnemy(state.playerLevel);
-  const result = executeBattle(state.player, enemy, state.currentBattle);
-  state.battleResult = result;
+  state.turnBattle = {
+    player: JSON.parse(JSON.stringify(state.player)) as typeof state.player,
+    enemy,
+    round: 0,
+    logs: [],
+    roundLogs: [],
+    finished: false,
+    winner: null,
+  };
 
-  // 更新玩家状态（战斗修改了副本，需要同步）
-  // 战斗内部深拷贝了，我们要取回最终状态
-  state.player.stats.hp = result.playerFinalHp;
-  state.player.stats.shield = result.playerFinalShield;
-
-  // 延迟显示结果
-  setTimeout(() => {
-    if (result.winner === 'player') {
-      onBattleWin();
-    } else {
-      state.phase = 'result';
-      state.message = `第 ${state.currentBattle} 战 - 败北...`;
-    }
-  }, 1500);
+  state.message = `第 ${state.currentBattle} 战 · 点击攻击开始！`;
 }
 
-function onBattleWin() {
-  if (!state.player) return;
+/** 执行下一回合 */
+function executeNextRound() {
+  const tb = state.turnBattle;
+  if (!tb || tb.finished) return;
+
+  tb.round++;
+  const logs = executeRound(tb.player, tb.enemy, tb.round);
+  tb.roundLogs = logs;
+  tb.logs.push(...logs);
+
+  // 检查战斗是否结束
+  if (tb.player.stats.hp <= 0) {
+    tb.finished = true;
+    tb.winner = 'enemy';
+    onBattleEnd('lose');
+  } else if (tb.enemy.stats.hp <= 0) {
+    tb.finished = true;
+    tb.winner = 'player';
+    onBattleEnd('win');
+  } else {
+    state.message = `第 ${tb.round} 回合结束 · 继续攻击！`;
+  }
+}
+
+/** 战斗结束处理 */
+function onBattleEnd(result: 'win' | 'lose') {
+  if (!state.player || !state.turnBattle) return;
+
+  if (result === 'lose') {
+    state.phase = 'result';
+    state.message = `第 ${state.currentBattle} 战 · 败北...`;
+    return;
+  }
+
+  // 胜利！
   state.currentBattle++;
+  state.battleResult = null;
 
   if (state.currentBattle > 10) {
     // 通关！
     state.phase = 'victory';
-    state.message = '🏆 恭喜通关！你击败了所有对手！';
+    state.message = '🏆 恭喜通关！你击败了全部10个对手！';
     return;
   }
 
   // 升级
   state.player = levelUpCharacter(state.player);
   state.playerLevel = state.player.level;
-  state.message = `第 ${state.currentBattle - 1} 战胜利！升到 Lv.${state.playerLevel}`;
+  state.message = `🎉 第 ${state.currentBattle - 1} 战胜利！升到 Lv.${state.playerLevel}`;
+}
 
-  // 短暂停留后进入下一战
-  setTimeout(() => {
-    startBattle();
-  }, 2000);
+/** 进行下一场战斗（从胜利消息状态触发） */
+function proceedToNextBattle() {
+  if (!state.player) return;
+  startBattle();
 }
 
 function restartGame() {
@@ -157,19 +181,16 @@ function restartGame() {
 // 鼠标交互
 // ============================================================
 
-let mouseX = 0, mouseY = 0;
 let hoveredBtn: string | null = null;
 
 function handleMouseMove(e: MouseEvent) {
   const rect = gameCanvas!.getBoundingClientRect();
   const scaleX = CANVAS_W / rect.width;
   const scaleY = CANVAS_H / rect.height;
-  mouseX = (e.clientX - rect.left) * scaleX;
-  mouseY = (e.clientY - rect.top) * scaleY;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top) * scaleY;
 
-  // 检测按钮悬停
-  hoveredBtn = getButtonAt(mouseX, mouseY);
-  // 更新光标
+  hoveredBtn = getButtonAt(mx, my);
   gameCanvas!.style.cursor = hoveredBtn ? 'pointer' : 'default';
 }
 
@@ -192,6 +213,10 @@ function handleCanvasClick(e: MouseEvent) {
         selectRole(btn.replace('char_', '') as Role);
       }
       break;
+    case 'battle':
+      if (btn === 'attack') executeNextRound();
+      if (btn === 'next') proceedToNextBattle();
+      break;
     case 'result':
       if (btn === 'restart') restartGame();
       break;
@@ -202,7 +227,7 @@ function handleCanvasClick(e: MouseEvent) {
 }
 
 // ============================================================
-// 按钮命中检测
+// 按钮系统
 // ============================================================
 
 interface ButtonDef {
@@ -234,28 +259,21 @@ function clearCanvas() {
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 }
 
-/** 绘制像素风格边框 */
-function drawPanel(x: number, y: number, w: number, h: number, color: string = '#2a2a4e') {
+function drawPanel(x: number, y: number, w: number, h: number, color = '#2a2a4e') {
   if (!ctx) return;
   ctx.fillStyle = color;
   ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = '#4a4a8e';
   ctx.lineWidth = 3;
   ctx.strokeRect(x, y, w, h);
-  // 内部高光
   ctx.strokeStyle = '#6a6aae';
   ctx.lineWidth = 1;
   ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
 }
 
-/** 绘制像素文字（使用 8x8 像素字体模拟） */
 function drawText(
-  text: string,
-  x: number,
-  y: number,
-  color: string = '#f0f0f0',
-  size: number = 16,
-  align: CanvasTextAlign = 'left',
+  text: string, x: number, y: number,
+  color = '#f0f0f0', size = 16, align: CanvasTextAlign = 'left',
 ) {
   if (!ctx) return;
   ctx.font = `${size}px "Press Start 2P", monospace`;
@@ -265,38 +283,25 @@ function drawText(
   ctx.fillText(text, x, y);
 }
 
-/** 绘制进度条 */
 function drawBar(x: number, y: number, w: number, h: number, value: number, max: number, fgColor: string, bgColor: string) {
   if (!ctx) return;
   const ratio = Math.max(0, Math.min(1, value / max));
-  // 背景
   ctx.fillStyle = bgColor;
   ctx.fillRect(x, y, w, h);
-  // 前景
   ctx.fillStyle = fgColor;
   ctx.fillRect(x + 1, y + 1, (w - 2) * ratio, h - 2);
-  // 边框
   ctx.strokeStyle = '#4a4a8e';
   ctx.lineWidth = 2;
   ctx.strokeRect(x, y, w, h);
 }
 
-/** 绘制角色大图 */
 function drawCharacterSprite(role: string, cx: number, cy: number, scale: number, flipX = false) {
   if (!ctx) return;
-  const sprite = getSpriteByRole(role);
-  drawSprite(ctx, sprite, cx, cy, scale, flipX);
-}
-
-/** 绘制小图 */
-function drawSmallSprite(role: string, cx: number, cy: number, scale: number) {
-  if (!ctx) return;
-  const sprite = getSpriteByRole(role);
-  drawSprite(ctx, sprite, cx, cy, scale);
+  drawSprite(ctx, getSpriteByRole(role), cx, cy, scale, flipX);
 }
 
 // ============================================================
-// 场景渲染
+// 渲染调度
 // ============================================================
 
 function render() {
@@ -318,10 +323,9 @@ function render() {
 // ============================================================
 
 function renderTitle() {
-  const c = ctx;
-  if (!c) return;
+  const c = ctx!;
 
-  // 背景装饰 - 像素星星
+  // 像素星星闪烁
   c.fillStyle = '#ffffff';
   const stars = [
     [100, 80], [200, 50], [350, 30], [500, 70], [650, 40],
@@ -333,29 +337,21 @@ function renderTitle() {
     c.fillRect(sx, sy, sz, sz);
   }
 
-  // 三个角色展示
   drawSprite(c, mageSprite, 120, 180, 6);
   drawSprite(c, warriorSprite, 350, 180, 6);
   drawSprite(c, assassinSprite, 580, 180, 6);
 
-  // 标题
   drawText('像素斗士', 400, 50, '#ffd700', 36, 'center');
   drawText('PIXEL FIGHTERS', 400, 90, '#a855f7', 14, 'center');
-
-  // 版本/说明
   drawText('⚔️ 法师 · 战士 · 刺客 ⚔️', 400, 130, '#f0f0f0', 12, 'center');
 
-  // 角色说明
   drawText('法师', 100, 320, '#a855f7', 12, 'center');
   drawText('对护盾特攻', 100, 338, '#ccc', 8, 'center');
-
   drawText('战士', 340, 320, '#ff4444', 12, 'center');
   drawText('高生命之躯', 340, 338, '#ccc', 8, 'center');
-
   drawText('刺客', 570, 320, '#4caf50', 12, 'center');
   drawText('致命暴击', 570, 338, '#ccc', 8, 'center');
 
-  // 开始按钮
   const btnX = 290, btnY = 420, btnW = 220, btnH = 50;
   buttons.push({ id: 'start', x: btnX, y: btnY, w: btnW, h: btnH });
   const isHover = hoveredBtn === 'start';
@@ -366,7 +362,6 @@ function renderTitle() {
   c.strokeRect(btnX, btnY, btnW, btnH);
   drawText('开 始 游 戏', 400, btnY + 16, '#f0f0f0', 14, 'center');
 
-  // 底部说明
   drawText('10 场战斗 · 每次胜利升级 · 全部通关即获胜', 400, 530, '#666', 10, 'center');
 }
 
@@ -375,8 +370,7 @@ function renderTitle() {
 // ============================================================
 
 function renderSelect() {
-  const c = ctx;
-  if (!c) return;
+  const c = ctx!;
 
   drawText('选 择 你 的 角 色', 400, 20, '#ffd700', 22, 'center');
 
@@ -386,42 +380,28 @@ function renderSelect() {
     { role: 'assassin', sprite: assassinSprite, color: '#4caf50', desc: '暗影突袭' },
   ];
 
-  const cardW = 220;
-  const cardH = 380;
-  const startX = 35;
-  const gap = 35;
-  const startY = 65;
+  const cardW = 220, cardH = 380, startX = 35, gap = 35, startY = 65;
 
   roles.forEach(({ role, sprite, color, desc }, i) => {
     const cx = startX + i * (cardW + gap);
     const cy = startY;
-
-    // 卡片背景
     const isHover = hoveredBtn === `char_${role}`;
     const bgColor = isHover ? '#2a2a4e' : '#1e1e3a';
     drawPanel(cx, cy, cardW, cardH, bgColor);
 
-    // 角色名
     drawText(getRoleName(role), cx + cardW / 2, cy + 10, color, 16, 'center');
-
-    // 像素角色
     drawSprite(c, sprite, cx + (cardW - 16 * 4) / 2, cy + 40, 4);
-
-    // 标签
     drawText(desc, cx + cardW / 2, cy + 120, '#aaa', 10, 'center');
 
-    // 属性
     const tempChar = createCharacter(role, 1);
     const stats = getStatsDisplay(tempChar.stats, role);
     stats.forEach((s, si) => {
       drawText(`${s.label} ${s.value}`, cx + 15, cy + 140 + si * 24, '#ccc', 9, 'left');
     });
 
-    // 被动
     drawText('【被动】', cx + 15, cy + 290, color, 9, 'left');
     drawText(getPassiveDescription(role), cx + 15, cy + 310, '#aaa', 8, 'left');
 
-    // 按钮
     const btnY = cy + cardH - 40;
     buttons.push({ id: `char_${role}`, x: cx + 15, y: btnY, w: cardW - 30, h: 30 });
     c.fillStyle = isHover ? '#7c3aed' : '#5b21b6';
@@ -433,93 +413,116 @@ function renderSelect() {
 }
 
 // ============================================================
-// 战斗画面
+// 战斗画面（回合制）
 // ============================================================
 
 function renderBattle() {
-  if (!ctx || !state.player || !state.battleResult) return;
+  const c = ctx!;
+  const tb = state.turnBattle;
+  if (!tb || !state.player) return;
 
-  // 顶部信息 - 第几战
-  drawText(`第 ${state.currentBattle} / 10 战`, 400, 10, '#ffd700', 14, 'center');
-  drawText(`玩家 Lv.${state.playerLevel}`, 400, 30, '#a855f7', 10, 'center');
+  // 顶部信息
+  const isFinished = tb.finished;
+  const canProceed = isFinished && state.phase === 'battle';
 
-  // --- 敌人区域 (顶部) ---
-  const enemyLevel = state.playerLevel;
-  const enemy = createEnemy(enemyLevel);
+  drawText(`第 ${state.currentBattle} / 10 战`, 400, 8, '#ffd700', 14, 'center');
+  drawText(`回合 ${tb.round}`, 400, 28, '#aaa', 10, 'center');
 
-  // 使用战斗结果中的敌人最终HP
-  const enemyHp = state.battleResult.enemyFinalHp;
-  const enemyMaxHp = enemy.stats.maxHp;
+  // ============ 敌人区域 ============
+  const enemy = tb.enemy;
+  drawPanel(50, 48, 700, 165, '#2a1a1a');
 
-  drawPanel(50, 55, 700, 140, '#2a1a1a');
+  // 敌人 sprite
+  drawSprite(c, enemySprite, 60, 58, 5);
+  drawText(`敌军·战士 Lv.${enemy.level}`, 155, 58, '#ff6666', 11, 'left');
 
-  // 敌人像素角色
-  drawSprite(ctx, enemySprite, 70, 70, 5);
-  drawText(`敌军·战士 Lv.${enemyLevel}`, 170, 70, '#ff6666', 12, 'left');
-
-  // 敌人HP条
-  drawText('HP', 170, 95, '#ff6666', 10, 'left');
-  drawBar(210, 93, 400, 16, enemyHp, enemyMaxHp, '#ff4444', '#4a0000');
-  drawText(`${Math.max(0, enemyHp)}/${enemyMaxHp}`, 620, 93, '#fff', 10, 'left');
+  // 敌人 HP
+  drawText('HP', 155, 82, '#ff6666', 9, 'left');
+  drawBar(200, 80, 380, 14, Math.max(0, enemy.stats.hp), enemy.stats.maxHp, '#ff4444', '#4a0000');
+  drawText(`${Math.max(0, enemy.stats.hp)}/${enemy.stats.maxHp}`, 590, 80, '#fff', 9, 'left');
 
   // 敌人护盾
-  const enemyShieldMax = enemy.stats.maxShield;
-  const enemyShield = state.battleResult.enemyFinalShield;
-  if (enemyShieldMax > 0) {
-    drawText('护盾', 170, 118, '#66aaff', 10, 'left');
-    drawBar(210, 116, 400, 10, Math.max(0, enemyShield), enemyShieldMax, '#4488ff', '#002266');
+  if (enemy.stats.maxShield > 0) {
+    drawText('护盾', 155, 103, '#66aaff', 9, 'left');
+    drawBar(200, 101, 380, 12, Math.max(0, enemy.stats.shield), enemy.stats.maxShield, '#4488ff', '#002266');
+    drawText(`${Math.max(0, enemy.stats.shield)}/${enemy.stats.maxShield}`, 590, 101, '#fff', 9, 'left');
   }
 
-  // --- 战斗日志 ---
-  const logs = state.battleResult.logs;
-  const showLogs = logs.slice(-6);
-  drawPanel(50, 210, 700, 180, '#0a0a1a');
-  drawText('⚔️ 战 斗 日 志 ⚔️', 400, 216, '#ffd700', 10, 'center');
-  showLogs.forEach((log, i) => {
-    const ly = 235 + i * 28;
-    let logText = `回合 ${log.round} | `;
-    logText += `${log.attacker} → ${log.target}`;
-    logText += ` | ${log.damage} 伤害`;
-    if (log.shieldDamage > 0) logText += ` (护盾-${log.shieldDamage})`;
-    if (log.hpDamage > 0) logText += ` (HP-${log.hpDamage})`;
-    if (log.isCrit) logText += ' 💥暴击!';
-    if (log.shieldBroken) logText += ' ⛓️护盾破碎!';
-    const lcolor = log.attacker.includes('玩家') || log.attacker.includes('法师') || log.attacker.includes('战士') || log.attacker.includes('刺客')
-      ? (log.isCrit ? '#ffd700' : '#a8e6cf')
-      : (log.isCrit ? '#ff6b6b' : '#ffaaaa');
-    drawText(logText, 65, ly, lcolor, 8, 'left');
-  });
+  // ============ 本轮战斗动画区 ============
+  drawPanel(50, 222, 700, 144, '#0d0d20');
 
-  // --- 玩家区域 (底部) ---
-  const playerHp = state.player.stats.hp;
-  const playerMaxHp = state.player.stats.maxHp;
+  const roundLogs = tb.roundLogs;
+  if (roundLogs.length > 0) {
+    roundLogs.forEach((log, i) => {
+      const ly = 230 + i * 64;
 
-  drawPanel(50, 405, 700, 160, '#1a1a2e');
+      // 攻击者朝向
+      const isPlayerAtk = log.attacker === tb.player.name || log.attacker.includes(getRoleName(state.playerRole!));
+      const atkRole = isPlayerAtk ? state.playerRole! : 'warrior';
+      drawSprite(c, getSpriteByRole(atkRole), isPlayerAtk ? 70 : 640, ly, 3, !isPlayerAtk);
 
-  // 玩家像素角色
-  drawSprite(ctx, getSpriteByRole(state.playerRole!), 70, 415, 5);
-  drawText(`${getRoleName(state.playerRole!)} Lv.${state.playerLevel}`, 170, 415, '#a8e6cf', 12, 'left');
+      // 攻击描述
+      const atkColor = log.isCrit ? '#ffd700' : '#f0f0f0';
+      const atkLabel = isPlayerAtk ? '⚔️ 我方攻击!' : '💢 敌方攻击!';
+      drawText(atkLabel, 135, ly, atkColor, 10, 'left');
 
-  // 玩家HP条
-  drawText('HP', 170, 440, '#a8e6cf', 10, 'left');
-  drawBar(210, 438, 400, 16, Math.max(0, playerHp), playerMaxHp, '#44cc66', '#003300');
-  drawText(`${Math.max(0, playerHp)}/${playerMaxHp}`, 620, 438, '#fff', 10, 'left');
+      let detail = `造成 ${log.damage} 点伤害`;
+      if (log.shieldDamage > 0) detail += ` | 护盾 -${log.shieldDamage}`;
+      if (log.hpDamage > 0) detail += ` | HP -${log.hpDamage}`;
+      if (log.isCrit) detail += ' 💥暴击!';
+      if (log.shieldBroken) detail += ' ⛓️护盾破碎!';
+      drawText(detail, 135, ly + 20, '#aaa', 8, 'left');
 
-  // 玩家护盾
-  const playerShield = state.player.stats.maxShield;
-  if (playerShield > 0) {
-    drawText('护盾', 170, 463, '#66aaff', 10, 'left');
-    drawBar(210, 461, 400, 10, Math.max(0, state.player.stats.shield), playerShield, '#4488ff', '#002266');
+      // 目标剩余
+      const targetName = isPlayerAtk ? '敌军' : '我方';
+      drawText(`${targetName} HP:${Math.max(0, log.targetHpAfter)} 护盾:${Math.max(0, log.targetShieldAfter)}`,
+        135, ly + 38, '#888', 7, 'left');
+    });
+  } else {
+    drawText('点击「攻击」开始回合', 400, 280, '#666', 12, 'center');
   }
 
-  // 等待消息
-  const lastLog = logs[logs.length - 1];
-  if (lastLog) {
-    const defeated = lastLog.targetHpAfter <= 0;
-    if (defeated) {
-      const msg = lastLog.target.includes('敌军') ? '🎉 你赢了！' : '💀 你输了...';
-      drawText(msg, 400, 530, '#ffd700', 18, 'center');
-    }
+  // ============ 玩家区域 ============
+  const player = tb.player;
+  drawPanel(50, 378, 700, 165, '#1a1a2e');
+
+  drawSprite(c, getSpriteByRole(state.playerRole!), 60, 388, 5);
+  drawText(`${getRoleName(state.playerRole!)} Lv.${player.level}`, 155, 388, '#a8e6cf', 11, 'left');
+
+  drawText('HP', 155, 412, '#a8e6cf', 9, 'left');
+  drawBar(200, 410, 380, 14, Math.max(0, player.stats.hp), player.stats.maxHp, '#44cc66', '#003300');
+  drawText(`${Math.max(0, player.stats.hp)}/${player.stats.maxHp}`, 590, 410, '#fff', 9, 'left');
+
+  if (player.stats.maxShield > 0) {
+    drawText('护盾', 155, 433, '#66aaff', 9, 'left');
+    drawBar(200, 431, 380, 12, Math.max(0, player.stats.shield), player.stats.maxShield, '#4488ff', '#002266');
+    drawText(`${Math.max(0, player.stats.shield)}/${player.stats.maxShield}`, 590, 431, '#fff', 9, 'left');
+  }
+
+  // ============ 操作按钮区 ============
+  // 消息
+  drawText(state.message, 400, 558, '#ffd700', 9, 'center');
+
+  if (isFinished) {
+    // 战斗结束，显示下一战按钮
+    const btnX = 260, btnY = 568, btnW = 280, btnH = 30;
+    const isHover = hoveredBtn === 'next';
+    buttons.push({ id: 'next', x: btnX, y: btnY, w: btnW, h: btnH });
+    c.fillStyle = isHover ? '#7c3aed' : '#5b21b6';
+    c.fillRect(btnX, btnY, btnW, btnH);
+    const winnerText = tb.winner === 'player' ? '🎉 胜利！继续下一战' : '💀 败北...';
+    drawText(winnerText, 400, btnY + 6, '#fff', 10, 'center');
+  } else {
+    // 攻击按钮
+    const btnX = 300, btnY = 568, btnW = 200, btnH = 30;
+    const isHover = hoveredBtn === 'attack';
+    buttons.push({ id: 'attack', x: btnX, y: btnY, w: btnW, h: btnH });
+    c.fillStyle = isHover ? '#e94560' : '#c62828';
+    c.fillRect(btnX, btnY, btnW, btnH);
+    c.strokeStyle = '#ff6666';
+    c.lineWidth = 2;
+    c.strokeRect(btnX, btnY, btnW, btnH);
+    drawText('⚔️ 攻 击 ⚔️', 400, btnY + 6, '#f0f0f0', 12, 'center');
   }
 }
 
@@ -528,13 +531,11 @@ function renderBattle() {
 // ============================================================
 
 function renderResult() {
-  const c = ctx;
-  if (!c) return;
+  const c = ctx!;
   drawText('💀 战 败 💀', 400, 100, '#ff4444', 28, 'center');
   drawText(state.message, 400, 150, '#f0f0f0', 14, 'center');
   drawText(`战斗至第 ${state.currentBattle} 场`, 400, 180, '#aaa', 12, 'center');
 
-  // 重新开始按钮
   const btnX = 260, btnY = 300, btnW = 280, btnH = 50;
   buttons.push({ id: 'restart', x: btnX, y: btnY, w: btnW, h: btnH });
   const isHover = hoveredBtn === 'restart';
@@ -551,10 +552,8 @@ function renderResult() {
 // ============================================================
 
 function renderVictory() {
-  const c = ctx;
-  if (!c) return;
+  const c = ctx!;
 
-  // 五彩纸屑效果
   const colors = ['#ffd700', '#ff4444', '#44cc66', '#4488ff', '#a855f7', '#ff69b4'];
   for (let i = 0; i < 30; i++) {
     const px = ((i * 137 + animTick * 2) % CANVAS_W);
@@ -568,12 +567,10 @@ function renderVictory() {
   drawText('全 部 10 场 战 斗 胜 利 ！', 400, 150, '#f0f0f0', 16, 'center');
   drawText(`你的 ${getRoleName(state.playerRole!)} 达到了 Lv.10`, 400, 190, '#a855f7', 12, 'center');
 
-  // 展示角色
   if (state.playerRole) {
     drawCharacterSprite(state.playerRole, 370, 240, 8);
   }
 
-  // 重新开始按钮
   const btnX = 260, btnY = 410, btnW = 280, btnH = 50;
   buttons.push({ id: 'restart', x: btnX, y: btnY, w: btnW, h: btnH });
   const isHover = hoveredBtn === 'restart';

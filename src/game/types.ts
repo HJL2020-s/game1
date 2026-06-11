@@ -29,7 +29,7 @@ export interface GameCharacter {
   stats: CharacterStats;
 }
 
-/** 战斗日志条目 */
+/** 战斗日志条目（单次攻击） */
 export interface BattleLogEntry {
   round: number;
   attacker: string;
@@ -41,6 +41,23 @@ export interface BattleLogEntry {
   shieldBroken: boolean;
   targetHpAfter: number;
   targetShieldAfter: number;
+}
+
+/** 单回合战斗结果（包含两次攻击） */
+export interface RoundResult {
+  round: number;
+  logs: BattleLogEntry[];
+}
+
+/** 回合制战斗状态 */
+export interface TurnBasedBattle {
+  player: GameCharacter;
+  enemy: GameCharacter;
+  round: number;
+  logs: BattleLogEntry[];
+  roundLogs: BattleLogEntry[];
+  finished: boolean;
+  winner: 'player' | 'enemy' | null;
 }
 
 /** 战斗结果 */
@@ -65,5 +82,6 @@ export interface GameState {
   player: GameCharacter | null;
   currentBattle: number;   // 当前第几场战斗 (1-10)
   battleResult: BattleResult | null;
+  turnBattle: TurnBasedBattle | null;  // 回合制战斗状态
   message: string;
 }
