@@ -19,9 +19,11 @@ function calcDamage(
     finalDamage = Math.floor(finalDamage * (1 + attacker.stats.critDamage));
   }
 
-  // 法师被动：对护盾造成伤害 +75%
-  if (attacker.role === 'mage' && defender.stats.shield > 0) {
-    finalDamage = Math.floor(finalDamage * 1.75);
+  // 法师被动：目标有护盾时，根据护盾剩余百分比增伤，最高+50%
+  if (attacker.role === 'mage' && defender.stats.shield > 0 && defender.stats.maxShield > 0) {
+    const shieldPercent = defender.stats.shield / defender.stats.maxShield;
+    const bonus = 0.5 * shieldPercent; // 护盾满时+50%，护盾耗尽时+0%
+    finalDamage = Math.floor(finalDamage * (1 + bonus));
   }
 
   return { damage: Math.max(1, finalDamage), isCrit };
