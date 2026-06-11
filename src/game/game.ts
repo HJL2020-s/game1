@@ -62,6 +62,7 @@ export function initGame(container: HTMLElement) {
   ctx = gameCanvas.getContext('2d')!;
 
   gameCanvas.addEventListener('click', handleCanvasClick);
+  gameCanvas.addEventListener('touchstart', handleTouchStart, { passive: false });
   gameCanvas.addEventListener('mousemove', handleMouseMove);
 
   resetToTitle();
@@ -440,7 +441,21 @@ function handleCanvasClick(e: MouseEvent) {
   const scaleY = CANVAS_H / rect.height;
   const cx = (e.clientX - rect.left) * scaleX;
   const cy = (e.clientY - rect.top) * scaleY;
+  processClick(cx, cy);
+}
 
+function handleTouchStart(e: TouchEvent) {
+  e.preventDefault();
+  const rect = gameCanvas!.getBoundingClientRect();
+  const scaleX = CANVAS_W / rect.width;
+  const scaleY = CANVAS_H / rect.height;
+  const touch = e.touches[0];
+  const cx = (touch.clientX - rect.left) * scaleX;
+  const cy = (touch.clientY - rect.top) * scaleY;
+  processClick(cx, cy);
+}
+
+function processClick(cx: number, cy: number) {
   const btn = getButtonAt(cx, cy);
   if (!btn) return;
 
