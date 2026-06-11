@@ -29,45 +29,6 @@ export interface GameCharacter {
   stats: CharacterStats;
 }
 
-/** 装备ID */
-export type ItemId =
-  | 'healPotion'       // 恢复药
-  | 'shieldPotion'     // 护盾药
-  | 'comboBlade'       // 连击刀
-  | 'vampiricDagger'   // 吸血匕首
-  | 'greatShield'      // 大盾
-  | 'probabilityDice'  // 概率筛子
-  | 'greedBlade'       // 贪婪刀
-  | 'suicideTruck'     // 自爆卡车
-  | 'spikedShield'     // 尖刺护盾
-  | 'russianRoulette'  // 我赌你的枪里没有子弹
-  | 'rage';            // 愤怒
-
-/** 装备信息 */
-export interface ItemInfo {
-  id: ItemId;
-  name: string;
-  description: string;
-  /** 是否为消耗品（战斗中使用） */
-  consumable: boolean;
-  /** 是否为被动装备（持续生效） */
-  passive: boolean;
-  /** 基础价格 */
-  basePrice: number;
-  /** 一次性消耗品 */
-  singleUse: boolean;
-}
-
-/** 背包中的物品 */
-export interface InventoryItem {
-  id: ItemId;
-  name: string;
-  consumed: boolean; // 一次性消耗品是否已使用
-}
-
-/** 怪物类型 */
-export type EnemyType = 'normal' | 'elite' | 'boss';
-
 /** 战斗日志条目（单次攻击） */
 export interface BattleLogEntry {
   round: number;
@@ -80,28 +41,12 @@ export interface BattleLogEntry {
   shieldBroken: boolean;
   targetHpAfter: number;
   targetShieldAfter: number;
-  /** 额外效果描述 */
-  extra?: string;
 }
 
-/** 单回合战斗结果 */
+/** 单回合战斗结果（包含两次攻击） */
 export interface RoundResult {
   round: number;
   logs: BattleLogEntry[];
-}
-
-/** 道具使用结果 */
-export interface ItemUseResult {
-  used: boolean;
-  message: string;
-  extraDamage?: number; // 自爆卡车等对敌方伤害
-  selfDamage?: number;  // 自爆卡车等对自身伤害
-  healHp?: number;
-  healShield?: number;
-  skipAttack?: boolean; // 俄罗斯轮盘赌
-  rouletteTriggered?: boolean; // 俄罗斯轮盘赌判定成功
-  greedGold?: number;  // 贪婪刀获得的金币
-  greedSkipped?: boolean; // 贪婪刀是否选择规避
 }
 
 /** 回合制战斗状态 */
@@ -113,14 +58,6 @@ export interface TurnBasedBattle {
   roundLogs: BattleLogEntry[];
   finished: boolean;
   winner: 'player' | 'enemy' | null;
-  /** 俄罗斯轮盘赌累计触发次数 */
-  rouletteCount: number;
-  /** 本回合是否已使用消耗品 */
-  itemUsedThisRound: boolean;
-  /** 贪婪刀本回合是否规避 */
-  greedSkippedThisRound: boolean;
-  /** 贪婪刀规避获得的金币 */
-  greedGoldThisRound: number;
 }
 
 /** 战斗结果 */
@@ -132,22 +69,10 @@ export interface BattleResult {
   playerFinalShield: number;
   enemyFinalHp: number;
   enemyFinalShield: number;
-  goldReward: number;
-  expReward: number;
-  droppedItem: InventoryItem | null;
 }
-
-/** 商店商品 */
-export interface ShopItem {
-  item: ItemInfo;
-  price: number; // 随机后的实际价格
-}
-
-/** 楼层选择 */
-export type FloorChoice = 'battle' | 'shop';
 
 /** 游戏阶段 */
-export type GamePhase = 'title' | 'select' | 'floorChoice' | 'shop' | 'battle' | 'battleEnd' | 'gameOver' | 'victory';
+export type GamePhase = 'title' | 'select' | 'battle' | 'result' | 'victory';
 
 /** 游戏状态 */
 export interface GameState {
@@ -155,13 +80,8 @@ export interface GameState {
   playerRole: Role | null;
   playerLevel: number;
   player: GameCharacter | null;
-  currentFloor: number;     // 当前楼层 (1-20)
-  gold: number;             // 金币
-  inventory: InventoryItem[]; // 背包
-  shopItems: ShopItem[];    // 当前商店商品
-  turnBattle: TurnBasedBattle | null;
+  currentBattle: number;   // 当前第几场战斗 (1-10)
   battleResult: BattleResult | null;
+  turnBattle: TurnBasedBattle | null;  // 回合制战斗状态
   message: string;
-  /** 精英怪/Boss击败获得的装备 */
-  lastDropItem: InventoryItem | null;
 }
