@@ -37,7 +37,7 @@ function getBaseStats(role: Role, level: number): CharacterStats {
   const base: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
     mage: { hp: 80, shield: 100, speed: 8, critRate: 0.05, critDamage: 0.5 },
     warrior: { hp: 120, shield: 50, speed: 6, critRate: 0.05, critDamage: 0.5 },
-    assassin: { hp: 60, shield: 20, speed: 12, critRate: 0.15, critDamage: 0.8 },
+    assassin: { hp: 60, shield: 20, speed: 12, critRate: 0.65, critDamage: 0.8 },
   };
 
   const growth: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
@@ -371,34 +371,71 @@ export function getItemName(id: ItemId): string {
 // 塔层系统
 // ============================================================
 
-/** 生成20层塔 */
+/** 生成20层塔，每层3个选项 */
 export function generateTower(): TowerFloor[] {
   const tower: TowerFloor[] = [];
 
   for (let floor = 1; floor <= 20; floor++) {
-    let nodeType: FloorNodeType;
+    const nodes: FloorNode[] = [];
 
+    // BOSS层只有1个BOSS节点 + 2个辅助选项（商店/战斗）
     if (floor === 10 || floor === 20) {
-      nodeType = 'boss';
+      const bossNode: FloorNode = {
+        type: 'boss',
+        visited: false,
+        cleared: false,
+      };
+      // BOSS层另外2个选项是商店或普通战斗
+      for (let i = 0; i < 2; i++) {
+        const auxType: FloorNodeType = Math.random() < 0.5 ? 'battle' : 'shop';
+        const auxNode: FloorNode = {
+          type: auxType,
+          visited: false,
+          cleared: false,
+        };
+        if (auxType === 'shop') {
+          auxNode.shopItems = generateShopItems(floor);
+        }
+        nodes.push(auxNode);
+      }
+      nodes.push(bossNode);
     } else if (floor % 3 === 0) {
-      nodeType = 'elite';
+      // 精英层：保证至少1个精英战，其余随机
+      const eliteNode: FloorNode = {
+        type: 'elite',
+        visited: false,
+        cleared: false,
+      };
+      nodes.push(eliteNode);
+      for (let i = 0; i < 2; i++) {
+        const nt: FloorNodeType = Math.random() < 0.5 ? 'battle' : 'shop';
+        const node: FloorNode = {
+          type: nt,
+          visited: false,
+          cleared: false,
+        };
+        if (nt === 'shop') {
+          node.shopItems = generateShopItems(floor);
+        }
+        nodes.push(node);
+      }
     } else {
-      // 50%概率战斗或商店
-      nodeType = Math.random() < 0.5 ? 'battle' : 'shop';
+      // 普通层：3个选项完全随机（战斗/商店），前3层不会出现精英
+      for (let i = 0; i < 3; i++) {
+        const nt: FloorNodeType = Math.random() < 0.5 ? 'battle' : 'shop';
+        const node: FloorNode = {
+          type: nt,
+          visited: false,
+          cleared: false,
+        };
+        if (nt === 'shop') {
+          node.shopItems = generateShopItems(floor);
+        }
+        nodes.push(node);
+      }
     }
 
-    const node: FloorNode = {
-      type: nodeType,
-      visited: false,
-      cleared: false,
-    };
-
-    // 为商店节点生成商品
-    if (nodeType === 'shop') {
-      node.shopItems = generateShopItems(floor);
-    }
-
-    tower.push({ floor, node });
+    tower.push({ floor, nodes });
   }
 
   return tower;

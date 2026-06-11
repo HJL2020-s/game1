@@ -96,10 +96,10 @@ export interface FloorNode {
   cleared: boolean;
 }
 
-/** 楼层定义（每层1个节点） */
+/** 楼层定义（每层3个选项） */
 export interface TowerFloor {
   floor: number;
-  node: FloorNode;
+  nodes: FloorNode[];  // 3个选项
 }
 
 /** 战斗日志条目（单次攻击） */
@@ -157,6 +157,7 @@ export interface GameState {
   player: GameCharacter | null;
   inventory: PlayerInventory;
   currentFloor: number;     // 当前楼层 1-20
+  selectedNodeIndex: number; // 当前层选中的节点索引 0-2
   tower: TowerFloor[];      // 塔层结构
   turnBattle: TurnBasedBattle | null;
   battleGoldReward: number;

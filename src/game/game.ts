@@ -27,6 +27,7 @@ function createInitialState(): GameState {
     player: null,
     inventory: { items: [], gold: 50 },
     currentFloor: 1,
+    selectedNodeIndex: 0,
     tower: [],
     turnBattle: null,
     battleGoldReward: 0,
@@ -97,18 +98,22 @@ function selectRole(role: Role) {
   state.inventory = { items: [], gold: 50 };
   state.tower = generateTower();
   state.currentFloor = 1;
+  state.selectedNodeIndex = 0;
   state.phase = 'tower';
-  state.message = '第 1 层';
+  state.message = '第 1 层 · 选择一个节点';
 }
 
 // ============================================================
 // 爬塔逻辑
 // ============================================================
 
-function enterFloorNode() {
+function enterFloorNode(nodeIndex: number) {
   const floor = state.tower[state.currentFloor - 1];
   if (!floor) return;
-  const node = floor.node;
+  const node = floor.nodes[nodeIndex];
+  if (!node || node.cleared) return;
+
+  state.selectedNodeIndex = nodeIndex;
 
   if (node.type === 'shop') {
     if (!node.shopItems) {
@@ -313,8 +318,8 @@ function checkBattleEnd() {
     tb.finished = true;
     tb.winner = 'player';
     const floor = state.tower[state.currentFloor - 1];
-    const mType: MonsterType = floor?.node.type === 'boss' ? 'boss' :
-      floor?.node.type === 'elite' ? 'elite' : 'normal';
+    const mType: MonsterType = floor?.nodes[state.selectedNodeIndex]?.type === 'boss' ? 'boss' :
+      floor?.nodes[state.selectedNodeIndex]?.type === 'elite' ? 'elite' : 'normal';
     state.battleGoldReward = calcGoldReward(mType, state.currentFloor);
     state.inventory.gold += state.battleGoldReward;
 
@@ -336,7 +341,7 @@ function checkBattleEnd() {
     state.player!.stats.shield = tb.player.stats.shield;
 
     // 标记节点已完成
-    if (floor) floor.node.cleared = true;
+    if (floor) floor.nodes[state.selectedNodeIndex].cleared = true;
 
     if (state.currentFloor >= 20) {
       state.phase = 'victory';
@@ -361,8 +366,9 @@ function proceedAfterBattleWin() {
     state.message = '🏆 恭喜通关！';
     return;
   }
+  state.selectedNodeIndex = 0;
   state.phase = 'tower';
-  state.message = `第 ${state.currentFloor} 层`;
+  state.message = `第 ${state.currentFloor} 层 · 选择一个节点`;
 }
 
 function buyShopItem(entry: ShopEntry, floor: number) {
@@ -385,14 +391,15 @@ function buyShopItem(entry: ShopEntry, floor: number) {
 
 function leaveShop() {
   const floor = state.tower[state.currentFloor - 1];
-  if (floor) floor.node.cleared = true;
+  if (floor) floor.nodes[state.selectedNodeIndex].cleared = true;
   state.currentFloor++;
   if (state.currentFloor > 20) {
     state.phase = 'victory';
     return;
   }
+  state.selectedNodeIndex = 0;
   state.phase = 'tower';
-  state.message = `第 ${state.currentFloor} 层`;
+  state.message = `第 ${state.currentFloor} 层 · 选择一个节点`;
 }
 
 function skipFloor() {
@@ -401,8 +408,9 @@ function skipFloor() {
     state.phase = 'victory';
     return;
   }
+  state.selectedNodeIndex = 0;
   state.phase = 'tower';
-  state.message = `第 ${state.currentFloor} 层`;
+  state.message = `第 ${state.currentFloor} 层 · 选择一个节点`;
 }
 
 function restartGame() {
@@ -444,7 +452,10 @@ function handleCanvasClick(e: MouseEvent) {
       if (btn.startsWith('char_')) selectRole(btn.replace('char_', '') as Role);
       break;
     case 'tower':
-      if (btn === 'enter') enterFloorNode();
+      if (btn.startsWith('node_')) {
+        const idx = parseInt(btn.replace('node_', ''));
+        enterFloorNode(idx);
+      }
       if (btn === 'skip') skipFloor();
       break;
     case 'battle':
@@ -461,8 +472,9 @@ function handleCanvasClick(e: MouseEvent) {
       if (btn.startsWith('buy_')) {
         const idx = parseInt(btn.replace('buy_', ''));
         const floor = state.tower[state.currentFloor - 1];
-        if (floor?.node.shopItems && floor.node.shopItems[idx]) {
-          buyShopItem(floor.node.shopItems[idx], state.currentFloor);
+        const shopItems = floor?.nodes[state.selectedNodeIndex]?.shopItems;
+        if (shopItems && shopItems[idx]) {
+          buyShopItem(shopItems[idx], state.currentFloor);
         }
       }
       if (btn === 'leave') leaveShop();
@@ -674,91 +686,107 @@ function renderTower() {
   const floor = state.tower[state.currentFloor - 1];
   if (!floor) return;
 
-  const node = floor.node;
-  const nodeType = node.type;
+  drawText(`第 ${state.currentFloor} 层 · 选择一个节点`, 400, 55, '#ffd700', 18, 'center');
 
-  drawText(`第 ${state.currentFloor} 层`, 400, 55, '#ffd700', 22, 'center');
+  // 3个选项卡片
+  const cardW = 230, cardH = 380, gap = 15;
+  const totalW = cardW * 3 + gap * 2;
+  const startX = (CANVAS_W - totalW) / 2;
+  const startY = 85;
 
-  // 节点信息卡片
-  const cardW = 400, cardH = 350;
-  const cx = (CANVAS_W - cardW) / 2;
-  const cy = 100;
+  floor.nodes.forEach((node, ni) => {
+    const cx = startX + ni * (cardW + gap);
+    const cy = startY;
+    const nodeType = node.type;
+    const isHover = hoveredBtn === `node_${ni}`;
+    const isCleared = node.cleared;
 
-  const isHover = hoveredBtn === 'enter';
-  drawPanel(cx, cy, cardW, cardH, isHover ? '#2a2a4e' : '#1e1e3a');
+    drawPanel(cx, cy, cardW, cardH, isCleared ? '#111' : isHover ? '#2a2a4e' : '#1e1e3a');
 
-  // 节点类型图标和标题
-  if (nodeType === 'boss') {
-    drawText('💀 BOSS 战', cx + cardW / 2, cy + 20, '#ff4444', 20, 'center');
-    drawSprite(c, enemySprite, cx + (cardW - 16 * 6) / 2, cy + 60, 6);
-    drawText('暗影领主', cx + cardW / 2, cy + 170, '#ff6666', 14, 'center');
-    drawText('血量×2 · 大量金币+装备掉落', cx + cardW / 2, cy + 200, '#ff9999', 9, 'center');
-  } else if (nodeType === 'elite') {
-    drawText('⚔️ 精英战', cx + cardW / 2, cy + 20, '#ffd700', 20, 'center');
-    drawSprite(c, enemySprite, cx + (cardW - 16 * 5) / 2, cy + 60, 5);
-    drawText('精英战士', cx + cardW / 2, cy + 170, '#ffd700', 14, 'center');
-    drawText('血量+25% · 金币+15', cx + cardW / 2, cy + 200, '#ffcc66', 9, 'center');
-  } else if (nodeType === 'battle') {
-    drawText('🗡️ 普通战', cx + cardW / 2, cy + 20, '#ff8844', 20, 'center');
-    drawSprite(c, enemySprite, cx + (cardW - 16 * 5) / 2, cy + 60, 5);
-    drawText(`战士 Lv.${state.playerLevel}`, cx + cardW / 2, cy + 170, '#ff8844', 14, 'center');
-    if (state.currentFloor <= 3) {
-      drawText('前3层怪物血量-25%', cx + cardW / 2, cy + 200, '#88ff88', 9, 'center');
+    if (isCleared) {
+      drawText('✅ 已完成', cx + cardW / 2, cy + cardH / 2, '#44cc66', 14, 'center');
+      return;
     }
-    drawText('胜利后升级+金币', cx + cardW / 2, cy + 220, '#aaa', 9, 'center');
-  } else if (nodeType === 'shop') {
-    drawText('🏪 商店', cx + cardW / 2, cy + 20, '#44cc66', 20, 'center');
-    // 商店图标
-    c.fillStyle = '#8b4513';
-    c.fillRect(cx + 150, cy + 80, 100, 60);
-    c.fillStyle = '#ff4444';
-    c.beginPath();
-    c.moveTo(cx + 140, cy + 80);
-    c.lineTo(cx + 200, cy + 45);
-    c.lineTo(cx + 260, cy + 80);
-    c.fill();
-    c.fillStyle = '#ffd700';
-    c.fillRect(cx + 185, cy + 110, 30, 30);
 
-    drawText('购买道具和装备', cx + cardW / 2, cy + 170, '#44cc66', 12, 'center');
-    drawText('4件商品随机价格', cx + cardW / 2, cy + 200, '#aaa', 9, 'center');
+    // 节点类型图标和标题
+    if (nodeType === 'boss') {
+      drawText('💀 BOSS战', cx + cardW / 2, cy + 15, '#ff4444', 16, 'center');
+      drawSprite(c, enemySprite, cx + (cardW - 16 * 4) / 2, cy + 45, 4);
+      drawText('暗影领主', cx + cardW / 2, cy + 120, '#ff6666', 11, 'center');
+      drawText('血量×2', cx + cardW / 2, cy + 145, '#ff9999', 8, 'center');
+      drawText('大量金币', cx + cardW / 2, cy + 165, '#ffd700', 8, 'center');
+      drawText('+装备掉落', cx + cardW / 2, cy + 185, '#a855f7', 8, 'center');
+    } else if (nodeType === 'elite') {
+      drawText('⚔️ 精英战', cx + cardW / 2, cy + 15, '#ffd700', 16, 'center');
+      drawSprite(c, enemySprite, cx + (cardW - 16 * 4) / 2, cy + 45, 4);
+      drawText('精英战士', cx + cardW / 2, cy + 120, '#ffd700', 11, 'center');
+      drawText('血量+25%', cx + cardW / 2, cy + 145, '#ffcc66', 8, 'center');
+      drawText('金币+15', cx + cardW / 2, cy + 165, '#ffd700', 8, 'center');
+      drawText('胜利后升级', cx + cardW / 2, cy + 185, '#aaa', 8, 'center');
+    } else if (nodeType === 'battle') {
+      drawText('🗡️ 普通战', cx + cardW / 2, cy + 15, '#ff8844', 16, 'center');
+      drawSprite(c, enemySprite, cx + (cardW - 16 * 4) / 2, cy + 45, 4);
+      drawText(`战士 Lv.${state.playerLevel}`, cx + cardW / 2, cy + 120, '#ff8844', 11, 'center');
+      if (state.currentFloor <= 3) {
+        drawText('前3层血量-25%', cx + cardW / 2, cy + 145, '#88ff88', 8, 'center');
+      }
+      drawText('胜利后升级+金币', cx + cardW / 2, cy + 165, '#aaa', 8, 'center');
+    } else if (nodeType === 'shop') {
+      drawText('🏪 商店', cx + cardW / 2, cy + 15, '#44cc66', 16, 'center');
+      // 商店图标
+      c.fillStyle = '#8b4513';
+      c.fillRect(cx + (cardW - 60) / 2, cy + 55, 60, 40);
+      c.fillStyle = '#ff4444';
+      c.beginPath();
+      c.moveTo(cx + (cardW - 70) / 2, cy + 55);
+      c.lineTo(cx + cardW / 2, cy + 30);
+      c.lineTo(cx + (cardW + 70) / 2, cy + 55);
+      c.fill();
+      c.fillStyle = '#ffd700';
+      c.fillRect(cx + (cardW - 20) / 2, cy + 70, 20, 20);
 
-    // 预览商品
-    if (node.shopItems) {
-      node.shopItems.forEach((entry, si) => {
-        const sold = entry.sold;
-        drawText(`${sold ? '✅' : '🛒'} ${entry.item.name} - ${entry.price}💰`, cx + 60, cy + 225 + si * 22, sold ? '#666' : '#ccc', 8, 'left');
-      });
+      drawText('购买道具和装备', cx + cardW / 2, cy + 120, '#44cc66', 9, 'center');
+
+      // 预览商品
+      if (node.shopItems) {
+        node.shopItems.forEach((entry, si) => {
+          const sold = entry.sold;
+          drawText(`${sold ? '✅' : '🛒'} ${entry.item.name}`, cx + 15, cy + 150 + si * 20, sold ? '#555' : '#ccc', 7, 'left');
+          drawText(`${entry.price}💰`, cx + cardW - 15, cy + 150 + si * 20, sold ? '#444' : '#ffd700', 7, 'right');
+        });
+      }
     }
-  }
 
-  // 按钮
-  drawBtn('enter', cx + 20, cy + cardH - 55, 170, 40, nodeType === 'shop' ? '进入商店' : '进入战斗',
-    nodeType === 'boss' ? '#991b1b' : nodeType === 'elite' ? '#92400e' : nodeType === 'shop' ? '#065f46' : '#5b21b6',
-    nodeType === 'boss' ? '#dc2626' : nodeType === 'elite' ? '#b45309' : nodeType === 'shop' ? '#059669' : '#7c3aed',
-    nodeType === 'boss' ? '#ff4444' : nodeType === 'elite' ? '#ffd700' : nodeType === 'shop' ? '#44cc66' : '#8b5cf6',
-    '#fff', 10);
+    // 进入按钮
+    const btnY = cy + cardH - 50;
+    const bgColor = nodeType === 'boss' ? '#991b1b' : nodeType === 'elite' ? '#92400e' : nodeType === 'shop' ? '#065f46' : '#5b21b6';
+    const hoverBg = nodeType === 'boss' ? '#dc2626' : nodeType === 'elite' ? '#b45309' : nodeType === 'shop' ? '#059669' : '#7c3aed';
+    const borderColor = nodeType === 'boss' ? '#ff4444' : nodeType === 'elite' ? '#ffd700' : nodeType === 'shop' ? '#44cc66' : '#8b5cf6';
+    const btnLabel = nodeType === 'shop' ? '进入商店' : '进入战斗';
+    drawBtn(`node_${ni}`, cx + 15, btnY, cardW - 30, 35, btnLabel, bgColor, hoverBg, borderColor, '#fff', 10);
+  });
 
-  drawBtn('skip', cx + cardW - 190, cy + cardH - 55, 170, 40, '跳过 ⏭️', '#333', '#555', '#666', '#aaa', 10);
+  // 跳过按钮
+  drawBtn('skip', 350, startY + cardH + 15, 100, 30, '跳过 ⏭️', '#333', '#555', '#666', '#aaa', 9);
 
-  // 右侧：背包
-  drawPanel(620, 100, 170, 350, '#1a1a30');
-  drawText('🎒 背包', 705, 110, '#ffd700', 10, 'center');
+  // 右侧背包（简化）
+  drawPanel(760, 85, 120, 200, '#1a1a30');
+  drawText('🎒 背包', 820, 95, '#ffd700', 8, 'center');
   if (state.inventory.items.length === 0) {
-    drawText('空空如也', 705, 140, '#555', 8, 'center');
+    drawText('空', 820, 120, '#555', 8, 'center');
   } else {
-    state.inventory.items.forEach((item, i) => {
-      drawText(`${getItemName(item.id)}${item.count > 1 ? `×${item.count}` : ''}`, 630, 140 + i * 20, '#ccc', 7, 'left');
+    state.inventory.items.slice(0, 8).forEach((item, i) => {
+      drawText(`${getItemName(item.id)}${item.count > 1 ? `×${item.count}` : ''}`, 768, 120 + i * 18, '#ccc', 6, 'left');
     });
   }
 
   // 楼层进度条
-  drawText('塔层进度', 400, 580, '#666', 8, 'center');
+  drawText('塔层进度', 400, 530, '#666', 8, 'center');
   for (let f = 1; f <= 20; f++) {
     const px = 100 + (f - 1) * 30;
-    const py = 598;
+    const py = 548;
     const isCurrent = f === state.currentFloor;
-    const isCleared = state.tower[f - 1]?.node.cleared;
+    const isCleared = state.tower[f - 1]?.nodes.some(n => n.cleared);
     c!.fillStyle = isCurrent ? '#ffd700' : isCleared ? '#44cc66' : '#333';
     c!.fillRect(px, py, 24, 12);
     if (f % 3 === 0 || f === 10 || f === 20) {
@@ -956,7 +984,7 @@ function renderBattleLose() {
 function renderShop() {
   const c = ctx!;
   const floor = state.tower[state.currentFloor - 1];
-  const shopItems = floor?.node.shopItems || [];
+  const shopItems = floor?.nodes[state.selectedNodeIndex]?.shopItems || [];
 
   drawText(`🏪 第 ${state.currentFloor} 层 · 商店`, 400, 55, '#44cc66', 18, 'center');
   drawText(`💰 ${state.inventory.gold} 金币`, 400, 80, '#ffd700', 12, 'center');
