@@ -37,7 +37,7 @@ function getBaseStats(role: Role, level: number): CharacterStats {
   const base: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
     mage: { hp: 80, shield: 100, speed: 8, critRate: 0.05, critDamage: 0.5 },
     warrior: { hp: 120, shield: 50, speed: 6, critRate: 0.05, critDamage: 0.5 },
-    assassin: { hp: 60, shield: 20, speed: 12, critRate: 0.65, critDamage: 0.8 },
+    assassin: { hp: 60, shield: 20, speed: 12, critRate: 0.65, critDamage: 1.5 },
   };
 
   const growth: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
@@ -126,7 +126,7 @@ export function getStatsDisplay(stats: CharacterStats, role: Role) {
 export function getPassiveDescription(role: Role): string {
   switch (role) {
     case 'mage':
-      return '对护盾目标增伤(最高+50%)';
+      return '无护盾目标增伤+50%';
     case 'warrior':
       return '高血量成长，每级+25HP';
     case 'assassin':
