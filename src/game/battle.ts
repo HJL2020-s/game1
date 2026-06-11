@@ -19,9 +19,9 @@ function calcDamage(
     finalDamage = Math.floor(finalDamage * (1 + attacker.stats.critDamage));
   }
 
-  // 法师被动：对护盾造成伤害 +50%
+  // 法师被动：对护盾造成伤害 +75%
   if (attacker.role === 'mage' && defender.stats.shield > 0) {
-    finalDamage = Math.floor(finalDamage * 1.5);
+    finalDamage = Math.floor(finalDamage * 1.75);
   }
 
   return { damage: Math.max(1, finalDamage), isCrit };

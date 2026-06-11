@@ -2,10 +2,10 @@ import { Role, GameCharacter, CharacterStats } from './types';
 
 /**
  * 根据等级计算法师伤害范围
- * lv1: 1-10, lv2: 1-15, ... lvN: 1 ~ (5+5N)
+ * lv1: 1-10, lv2: 1-20, lv3: 1-30, ... lvN: 1 ~ (10×N)
  */
 function mageDamageRange(level: number): [number, number] {
-  return [1, 5 + 5 * level];
+  return [1, 10 * level];
 }
 
 /**
@@ -24,7 +24,7 @@ function getBaseStats(role: Role, level: number): CharacterStats {
   const base: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
     mage: { hp: 100, shield: 100, speed: 2, critRate: 0.05, critDamage: 0.5 },
     warrior: { hp: 150, shield: 100, speed: 3, critRate: 0.05, critDamage: 0.5 },
-    assassin: { hp: 100, shield: 100, speed: 4, critRate: 0.5, critDamage: 1.0 },
+    assassin: { hp: 100, shield: 100, speed: 4, critRate: 0.75, critDamage: 2.0 },
   };
 
   const b = base[role];
@@ -78,11 +78,11 @@ export function getStatsDisplay(stats: CharacterStats, role: Role) {
 export function getPassiveDescription(role: Role): string {
   switch (role) {
     case 'mage':
-      return '对护盾造成伤害 +50%';
+      return '对护盾造成伤害 +75%';
     case 'warrior':
       return '生命值 +50%（150HP）';
     case 'assassin':
-      return '暴击率 50%，暴击伤害 +100%';
+      return '暴击率 75%，暴击伤害 +200%';
   }
 }
 
