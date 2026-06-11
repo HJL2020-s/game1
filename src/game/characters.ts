@@ -22,9 +22,9 @@ function getBaseStats(role: Role, level: number): CharacterStats {
     role === 'mage' ? mageDamageRange(level) : warriorDamageRange(level);
 
   const base: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
-    mage: { hp: 100, shield: level * 8, speed: 2, critRate: 0.05, critDamage: 0.5 },
-    warrior: { hp: 150, shield: level * 12, speed: 3, critRate: 0.05, critDamage: 0.5 },
-    assassin: { hp: 100, shield: level * 6, speed: 4, critRate: 0.5, critDamage: 1.0 },
+    mage: { hp: 100, shield: 100, speed: 2, critRate: 0.05, critDamage: 0.5 },
+    warrior: { hp: 150, shield: 100, speed: 3, critRate: 0.05, critDamage: 0.5 },
+    assassin: { hp: 100, shield: 100, speed: 4, critRate: 0.5, critDamage: 1.0 },
   };
 
   const b = base[role];
