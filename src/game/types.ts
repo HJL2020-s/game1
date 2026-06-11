@@ -38,54 +38,68 @@ export interface MonsterDef {
   name: string;
   role: Role;
   level: number;
-  hpMultiplier: number;  // 血量倍率
-  shieldAdd: number;     // 额外护盾
-  damageAdd: number;     // 额外伤害
-  goldReward: [number, number]; // 金币奖励范围
+  hpMultiplier: number;
+  shieldAdd: number;
+  damageAdd: number;
+  goldReward: [number, number];
 }
 
-/** 装备类型 */
-export type EquipType = 'weapon' | 'armor' | 'accessory';
+/** 道具/装备ID */
+export type ItemId =
+  | 'healPotion'       // 恢复药
+  | 'shieldPotion'     // 护盾药
+  | 'comboBlade'       // 连击刀
+  | 'vampDagger'       // 吸血匕首
+  | 'greatShield'      // 大盾
+  | 'luckDice'         // 概率筛子
+  | 'greedBlade'       // 贪婪刀
+  | 'kamikaze'         // 自爆卡车
+  | 'spikeShield'      // 尖刺护盾
+  | 'russianRoulette'  // 我赌你的枪里没有子弹
+  | 'fury';            // 愤怒
 
-/** 装备定义 */
-export interface EquipDef {
-  id: string;
+/** 道具使用类型 */
+export type ItemUseType = 'battle' | 'passive' | 'onAttack' | 'onDefend' | 'onRoundStart';
+
+/** 道具定义 */
+export interface ItemDef {
+  id: ItemId;
   name: string;
-  type: EquipType;
-  price: number;
   description: string;
-  effect: Partial<CharacterStats>; // 增加的属性
+  priceRange: [number, number]; // 价格随机范围
+  useType: ItemUseType;         // 使用方式
+  stackable: boolean;           // 是否可叠加
 }
 
-/** 药水定义 */
-export interface PotionDef {
-  id: string;
-  name: string;
-  price: number;
-  description: string;
-  healHp: number;
-  healShield: number;
+/** 玩家拥有的道具 */
+export interface OwnedItem {
+  id: ItemId;
+  count: number;
 }
 
-/** 商店物品 */
-export type ShopItem = { kind: 'equip'; def: EquipDef } | { kind: 'potion'; def: PotionDef };
+/** 商店物品条目 */
+export interface ShopEntry {
+  item: ItemDef;
+  price: number;  // 随机后的实际价格
+  sold: boolean;
+}
 
 /** 楼层节点类型 */
-export type FloorNodeType = 'battle' | 'shop' | 'boss';
+export type FloorNodeType = 'battle' | 'elite' | 'boss' | 'shop';
 
 /** 楼层节点 */
 export interface FloorNode {
   type: FloorNodeType;
-  monsterType?: MonsterType;  // battle 节点的怪物类型
-  monsterDef?: MonsterDef;    // 生成后填充
-  shopItems?: ShopItem[];     // shop 节点的商品
+  monsterDef?: MonsterDef;
+  shopItems?: ShopEntry[];
   visited: boolean;
+  cleared: boolean;
 }
 
-/** 楼层定义（每层2-3个节点，玩家选一条路） */
+/** 楼层定义（每层1个节点） */
 export interface TowerFloor {
   floor: number;
-  nodes: FloorNode[];
+  node: FloorNode;
 }
 
 /** 战斗日志条目（单次攻击） */
@@ -100,6 +114,7 @@ export interface BattleLogEntry {
   shieldBroken: boolean;
   targetHpAfter: number;
   targetShieldAfter: number;
+  special?: string;  // 特殊效果描述
 }
 
 /** 回合制战斗状态 */
@@ -111,6 +126,10 @@ export interface TurnBasedBattle {
   roundLogs: BattleLogEntry[];
   finished: boolean;
   winner: 'player' | 'enemy' | null;
+  russianRouletteCount: number;    // 俄罗斯轮盘触发次数
+  playerUsedItems: Set<ItemId>;    // 本场已用的一次性道具
+  greedBladeChoice: 'damage' | 'gold' | null; // 贪婪刀选择
+  kamikazeUsed: boolean;           // 自爆卡车是否已用
 }
 
 /** 游戏阶段 */
@@ -126,7 +145,7 @@ export type GamePhase =
 
 /** 玩家背包 */
 export interface PlayerInventory {
-  equips: EquipDef[];
+  items: OwnedItem[];  // 道具列表
   gold: number;
 }
 
@@ -137,9 +156,10 @@ export interface GameState {
   playerLevel: number;
   player: GameCharacter | null;
   inventory: PlayerInventory;
-  currentFloor: number;     // 当前楼层 1-10
+  currentFloor: number;     // 当前楼层 1-20
   tower: TowerFloor[];      // 塔层结构
   turnBattle: TurnBasedBattle | null;
-  battleGoldReward: number;  // 本场战斗金币奖励
+  battleGoldReward: number;
+  battleItemReward: ItemDef | null;  // BOSS掉落装备
   message: string;
 }
