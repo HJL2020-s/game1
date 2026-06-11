@@ -19,10 +19,10 @@ function calcDamage(
     finalDamage = Math.floor(finalDamage * (1 + attacker.stats.critDamage));
   }
 
-  // 法师被动：目标有护盾时，根据护盾剩余百分比增伤，最高+50%
+  // 法师被动：目标有护盾时，根据护盾剩余百分比增伤，最高+75%
   if (attacker.role === 'mage' && defender.stats.shield > 0 && defender.stats.maxShield > 0) {
     const shieldPercent = defender.stats.shield / defender.stats.maxShield;
-    const bonus = 0.5 * shieldPercent; // 护盾满时+50%，护盾耗尽时+0%
+    const bonus = 0.75 * shieldPercent;
     finalDamage = Math.floor(finalDamage * (1 + bonus));
   }
 
@@ -43,7 +43,6 @@ function applyDamage(
   let hpDamage = 0;
   let shieldBroken = false;
 
-  // 先扣护盾
   if (target.stats.shield > 0) {
     if (remaining <= target.stats.shield) {
       shieldDamage = remaining;
@@ -57,7 +56,6 @@ function applyDamage(
     }
   }
 
-  // 再扣生命
   if (remaining > 0) {
     hpDamage = Math.min(remaining, target.stats.hp);
     target.stats.hp -= hpDamage;
@@ -89,7 +87,7 @@ function executeSingleAttack(
   };
 }
 
-/** 执行一个回合：按速度决定顺序，双方各攻击一次。返回本轮日志 */
+/** 执行一个回合：按速度决定顺序，双方各攻击一次 */
 export function executeRound(
   player: GameCharacter,
   enemy: GameCharacter,
@@ -97,20 +95,16 @@ export function executeRound(
 ): BattleLogEntry[] {
   const logs: BattleLogEntry[] = [];
 
-  // 速度高的先攻击
   const first = player.stats.speed >= enemy.stats.speed ? player : enemy;
   const second = first === player ? enemy : player;
 
-  // 先手攻击
   const log1 = executeSingleAttack(first, second, round);
   logs.push(log1);
 
-  // 检查后手是否阵亡
   if (second.stats.hp <= 0) {
     return logs;
   }
 
-  // 后手反击
   const log2 = executeSingleAttack(second, first, round);
   logs.push(log2);
 
