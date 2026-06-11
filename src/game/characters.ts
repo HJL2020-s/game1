@@ -16,21 +16,30 @@ function warriorDamageRange(level: number): [number, number] {
   return [1, 10 + 5 * level];
 }
 
+/** 刺客伤害范围 lv1: 1-5, lv2: 1-10, ... lvN: 1 ~ (5×N) */
+function assassinDamageRange(level: number): [number, number] {
+  return [1, 5 * level];
+}
+
 /** 获取角色基础属性（不依赖等级） */
 function getBaseStats(role: Role, level: number): CharacterStats {
   const [minDmg, maxDmg] =
-    role === 'mage' ? mageDamageRange(level) : warriorDamageRange(level);
+    role === 'mage' ? mageDamageRange(level) : 
+    role === 'assassin' ? assassinDamageRange(level) : 
+    warriorDamageRange(level);
 
   const base: Record<Role, { hp: number; shield: number; speed: number; critRate: number; critDamage: number }> = {
-    mage: { hp: 100, shield: 100, speed: 2, critRate: 0.05, critDamage: 0.5 },
+    mage: { hp: 100, shield: 200, speed: 2, critRate: 0.05, critDamage: 0.5 },
     warrior: { hp: 150, shield: 100, speed: 3, critRate: 0.05, critDamage: 0.5 },
     assassin: { hp: 100, shield: 100, speed: 4, critRate: 0.75, critDamage: 2.0 },
   };
 
   const b = base[role];
+  // 战士每升一级血量增加20
+  const hp = role === 'warrior' ? 150 + 20 * (level - 1) : b.hp;
   return {
-    hp: b.hp,
-    maxHp: b.hp,
+    hp,
+    maxHp: hp,
     shield: b.shield,
     maxShield: b.shield,
     speed: b.speed,
@@ -80,7 +89,7 @@ export function getPassiveDescription(role: Role): string {
     case 'mage':
       return '对护盾造成伤害 +75%';
     case 'warrior':
-      return '生命值 +50%（150HP）';
+      return '生命值 +50%，每级 +20HP（150→330）';
     case 'assassin':
       return '暴击率 75%，暴击伤害 +200%';
   }
